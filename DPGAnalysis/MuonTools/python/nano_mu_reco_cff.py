@@ -63,6 +63,37 @@ from DPGAnalysis.MuonTools.muCSCTnPFlatTableProducer_cfi import muCSCTnPFlatTabl
 muCSCTnPFlatTable = muCSCTnPFlatTableProducer.clone()
 muCSCTnPFlatTable.ServiceParameters = MuonServiceProxy.ServiceParameters
 
+from DPGAnalysis.MuonTools.muDTSegmentMatchTableProducer_cfi import muDTSegmentMatchTableProducer
+from DPGAnalysis.MuonTools.muCSCSegmentMatchTableProducer_cfi import muCSCSegmentMatchTableProducer
+from DPGAnalysis.MuonTools.muGEMSegmentMatchTableProducer_cfi import muGEMSegmentMatchTableProducer
+
+# muonIdx is the row in muonFlatTable: same muons and selection
+_muonSelection = dict(src = muonFlatTable.src, cut = muonFlatTable.cut, lazyEval = muonFlatTable.lazyEval)
+
+muDTSegmentMatchTable = muDTSegmentMatchTableProducer.clone(
+    **_muonSelection,
+    name = "muonDTSegmentMatch",
+    doc = "muon <-> DT segment matches (reco::Muon::matches()); segmentIdx is the row in dtSegment"
+)
+
+muCSCSegmentMatchTable = muCSCSegmentMatchTableProducer.clone(
+    **_muonSelection,
+    name = "muonCSCSegmentMatch",
+    doc = "muon <-> CSC segment matches (reco::Muon::matches()); segmentIdx is the row in cscSegment"
+)
+
+muGEMSegmentMatchTable = muGEMSegmentMatchTableProducer.clone(
+    **_muonSelection,
+    name = "muonGEMSegmentMatch",
+    doc = "muon <-> GEM segment matches (reco::Muon::matches(), GE0 included); segmentIdx is the row in gemSegment"
+)
+
+# not in muRecoTables: added by muNtupleProducer_cff.muDPGNanoAddHitTables
+muSegmentMatchTables = cms.Sequence(muDTSegmentMatchTable
+                                    + muCSCSegmentMatchTable
+                                    + muGEMSegmentMatchTable
+                                   )
+
 muRecoTables = cms.Sequence(patMuons
                             + muonFlatTable
                             + muDTMuonExtTable
