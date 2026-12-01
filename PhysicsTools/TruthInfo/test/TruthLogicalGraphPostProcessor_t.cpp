@@ -390,6 +390,7 @@ class TestTruthLogicalGraphPostProcessor : public CppUnit::TestFixture {
   CPPUNIT_TEST(testGunShotParticlesAreTheSignal);
   CPPUNIT_TEST(testPythia8GunMotherIsNotTheSignal);
   CPPUNIT_TEST(testCollisionWithoutSeedsStampsNothing);
+  CPPUNIT_TEST(testSignalStampWithoutSelectionKeepsTheFullGraph);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -436,6 +437,7 @@ public:
   void testGunShotParticlesAreTheSignal();
   void testPythia8GunMotherIsNotTheSignal();
   void testCollisionWithoutSeedsStampsNothing();
+  void testSignalStampWithoutSelectionKeepsTheFullGraph();
 };
 
 CPPUNIT_TEST_SUITE_REGISTRATION(TestTruthLogicalGraphPostProcessor);
@@ -2687,6 +2689,57 @@ void TestTruthLogicalGraphPostProcessor::testCollisionWithoutSeedsStampsNothing(
     auto output = runPostProcessing(builder.finish(), defaultConfig());
 
     CPPUNIT_ASSERT_EQUAL(uint32_t(0), countSignalStamped(output));
+  } catch (cms::Exception const& ex) {
+    std::cerr << ex.what() << std::endl;
+    CPPUNIT_ASSERT(false);
+  }
+}
+
+void TestTruthLogicalGraphPostProcessor::testSignalStampWithoutSelectionKeepsTheFullGraph() {
+  try {
+    // Z -> gamma(status 1, GEN+SIM), and an unrelated stable electron with its own
+    // production chain, which a seed cut on the photon would re-attach to an artificial
+    // vertex.
+    const auto build = [] {
+      GraphBuilder builder(4, 3);
+      builder.setGenParticle(0, 23, 2, 100);
+      builder.setGenSimParticle(1, 22, 1, 101, 1001);
+      builder.setGenParticle(2, 999, 2, 102);
+      builder.setGenSimParticle(3, 11, 1, 103, 1003);
+      builder.setGenSimVertex(0, 200, 2000);
+      builder.setGenVertex(1, 201);
+      builder.setGenSimVertex(2, 202, 2002);
+      builder.addDecay(0, 0);
+      builder.addProduction(0, 1);
+      builder.addDecay(2, 1);
+      builder.addProduction(1, 3);
+      builder.addProduction(2, 3);
+      return builder.finish();
+    };
+
+    auto fullGraph = defaultConfig();
+    fullGraph.seedPdgIds = {0};
+    auto stampOnly = defaultConfig();
+    stampOnly.seedPdgIds = {22};
+    stampOnly.seedParentDepth = 1;
+    stampOnly.applySelection = false;
+
+    const auto reference = runPostProcessing(build(), fullGraph);
+    const auto output = runPostProcessing(build(), stampOnly);
+
+    // The same graph as with no selection, particle for particle and vertex for vertex.
+    CPPUNIT_ASSERT(output.isConsistent());
+    CPPUNIT_ASSERT_EQUAL(reference.nParticles(), output.nParticles());
+    CPPUNIT_ASSERT_EQUAL(reference.nVertices(), output.nVertices());
+    for (uint32_t id = 0; id < output.nParticles(); ++id) {
+      CPPUNIT_ASSERT_EQUAL(reference.particles()[id].pdgId, output.particles()[id].pdgId);
+      CPPUNIT_ASSERT(std::ranges::equal(reference.productionVertices(id), output.productionVertices(id)));
+      CPPUNIT_ASSERT(std::ranges::equal(reference.decayVertices(id), output.decayVertices(id)));
+    }
+
+    // Only the photon, the seed, carries the Signal flag.
+    CPPUNIT_ASSERT_EQUAL(uint32_t(1), countSignalStamped(output));
+    CPPUNIT_ASSERT(output.particles()[findParticleWithPdgId(output, 22)].isAtLevel(truth::LevelFlag::Signal));
   } catch (cms::Exception const& ex) {
     std::cerr << ex.what() << std::endl;
     CPPUNIT_ASSERT(false);

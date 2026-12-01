@@ -15,6 +15,7 @@ Pick the preset by name, or name the generator fragment and let the rules in
     applyTruthPreset(process, preset="top")
     applyTruthPreset(process, fragment="TTbar_14TeV_TuneCP5_cfi")
     applyTruthPreset(process, preset="top", seedParentDepth=2)
+    applyTruthPreset(process, preset="top", applySelection=False)  # stamp the signal, keep the full graph
 
 From cmsDriver, either as a command:
 
@@ -64,6 +65,7 @@ _TYPES = {
     "seedPdgIds": lambda v: cms.vint32(*v),
     "seedHadronFlavors": lambda v: cms.vint32(*v),
     "seedParentDepth": lambda v: cms.uint32(v),
+    "applySelection": lambda v: cms.bool(v),
     "decayPdgIdGroups": lambda v: cms.VPSet(*[cms.PSet(pdgIds=cms.vint32(*g)) for g in v]),
     "keepStableSpectators": lambda v: cms.bool(v),
     "attachSelectionSources": lambda v: cms.bool(v),
