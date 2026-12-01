@@ -100,6 +100,12 @@ class TestCustomiseTruthPreset(unittest.TestCase):
         self.assertEqual(list(selection.reconstructablePdgIds), [111, 130])
         self.assertEqual(selection.presetName.value(), "resonance with reconstructablePdgIds,seedParentDepth")
 
+    def testSignalStampWithoutSelection(self):
+        process = applyTruthPreset(_process(), preset="full", seedPdgIds=[6, -6], applySelection=False)
+        selection = process.truthLogicalGraphProducer.postProcessing
+        self.assertFalse(selection.applySelection.value())
+        self.assertEqual(list(selection.seedPdgIds), [6, -6])
+
     def testDecayGroups(self):
         process = applyTruthPreset(_process(), fragment="ZMM_14TeV")
         groups = process.truthLogicalGraphProducer.postProcessing.decayPdgIdGroups

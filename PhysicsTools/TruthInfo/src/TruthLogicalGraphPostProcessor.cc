@@ -1398,6 +1398,11 @@ namespace truth {
             "disables the selection and keeps the full graph (debugging). Stable GEN particles outside the "
             "selection are kept and attached to one artificial source vertex.");
 
+    desc.add<bool>("applySelection", true)
+        ->setComment(
+            "If false, the seeds only stamp LevelFlag::Signal on the signal particles and the graph is not cut: "
+            "the full graph is kept, so the signal can be named without losing the rest of the truth.");
+
     desc.add<uint32_t>("seedParentDepth", 0)
         ->setComment(
             "Number of ancestor generations kept above each selected root as context only: the ancestors and "
@@ -1476,6 +1481,7 @@ namespace truth {
     config.collapseIntermediateGenParticles = pset.getParameter<bool>("collapseIntermediateGenParticles");
     config.dropHitlessSimSubgraphs = pset.getParameter<bool>("dropHitlessSimSubgraphs");
     config.seedPdgIds = pset.getParameter<std::vector<int32_t>>("seedPdgIds");
+    config.applySelection = pset.getParameter<bool>("applySelection");
     config.reconstructablePdgIds = pset.getParameter<std::vector<int32_t>>("reconstructablePdgIds");
     config.seedHadronFlavors = pset.getParameter<std::vector<int32_t>>("seedHadronFlavors");
     config.seedParentDepth = pset.getParameter<uint32_t>("seedParentDepth");
@@ -1592,7 +1598,9 @@ namespace truth {
       }
     }
 
-    input = filterGraphBySelection(std::move(input), config_);
+    if (config_.applySelection) {
+      input = filterGraphBySelection(std::move(input), config_);
+    }
 
     if (!config_.ignoredPdgIds.empty() || !config_.ignoredParticleIds.empty()) {
       input = collapseIgnoredParticles(std::move(input), config_.ignoredPdgIds, config_.ignoredParticleIds);

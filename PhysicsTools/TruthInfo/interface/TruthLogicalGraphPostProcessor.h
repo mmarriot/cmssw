@@ -39,6 +39,14 @@ namespace truth {
     // full graph (debugging escape hatch).
     std::vector<int32_t> seedPdgIds;
 
+    // If false, the seeds (seedPdgIds and seedHadronFlavors, narrowed by decayPdgIdGroups)
+    // only stamp LevelFlag::Signal and the graph is not cut: every particle the full graph
+    // keeps stays, with its ancestry, so a production can name its signal without giving up
+    // the rest of the truth. decayPdgIdGroups alone stamp nothing, so without seeds this
+    // keeps the full graph unchanged. The selection fields (seedParentDepth,
+    // keepStableSpectators, attachSelectionSources, keepProductionSiblings) have no effect.
+    bool applySelection = true;
+
     // Seed on hadrons by heavy-flavor content instead of (or in addition to)
     // exact PDG ids: a particle whose PDG id is a hadron containing any of these
     // quark flavors becomes a seed. Use 5 for b hadrons, 4 for c hadrons. This
