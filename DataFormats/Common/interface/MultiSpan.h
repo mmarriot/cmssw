@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <ranges>
 #include <span>
 #include <stdexcept>
@@ -97,6 +98,8 @@ namespace edm {
       using pointer = const T*;
       using reference = const T&;
 
+      ConstRandomAccessIterator() = default;
+
       ConstRandomAccessIterator(const MultiSpan& ms, const std::size_t index) : ms_(&ms), currentIndex_(index) {}
 
       reference operator*() const { return (*ms_)[currentIndex_]; }
@@ -136,6 +139,11 @@ namespace edm {
         return ConstRandomAccessIterator(*ms_, currentIndex_ + n);
       }
 
+      friend ConstRandomAccessIterator operator+(difference_type n, ConstRandomAccessIterator it) {
+        return it += n;
+      }
+
+
       ConstRandomAccessIterator operator-(difference_type n) const {
         return ConstRandomAccessIterator(*ms_, currentIndex_ - n);
       }
@@ -155,6 +163,7 @@ namespace edm {
 
     using const_iterator = ConstRandomAccessIterator;
 
+    static_assert(std::random_access_iterator<const_iterator>);
     const_iterator begin() const { return const_iterator(*this, 0); }
     const_iterator end() const { return const_iterator(*this, totalSize_); }
 
