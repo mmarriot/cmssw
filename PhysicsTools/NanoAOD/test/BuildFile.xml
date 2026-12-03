@@ -38,6 +38,12 @@
 <library file="VertexTrackTestInputProducer.cc" name="PhysicsToolsNanoAODVertexTrackTestInput">
   <use name="DataFormats/TrackReco"/>
   <use name="DataFormats/VertexReco"/>
+<library file="PFCandidateLinkTestInputProducer.cc" name="PhysicsToolsNanoAODPFCandidateLinkTestInput">
+  <use name="DataFormats/GsfTrackReco"/>
+  <use name="DataFormats/MuonReco"/>
+  <use name="DataFormats/ParticleFlowCandidate"/>
+  <use name="DataFormats/ParticleFlowReco"/>
+  <use name="DataFormats/TrackReco"/>
   <use name="FWCore/Framework"/>
   <use name="FWCore/ParameterSet"/>
   <use name="FWCore/Utilities"/>
