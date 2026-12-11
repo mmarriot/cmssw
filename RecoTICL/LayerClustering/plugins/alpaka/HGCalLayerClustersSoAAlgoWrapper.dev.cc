@@ -163,8 +163,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
     // Per rechit -> per layer cluster: the weighted sums of the transverse positions and the sum of the weights.
     // The scintillator rechits are weighted by their energy, the silicon rechits within 1.3 cm (1+6 cells, for all
-    // thicknesses) of the seed by max(thresholdW0 + log(energy / cluster energy), 0). The seed, CLUE's density
-    // maximum, marks the core of a cluster with several cores or one hot cell better than the most energetic rechit.
+    // thicknesses) of the seed by max(thresholdW0 + log(energy / cluster energy), 0). The seed is CLUE's density
+    // maximum: in a cluster with several cores or one hot cell, it is the densest core, not the hottest cell.
     // Also copies the time and the time weight (1 / timeError^2) of each rechit with a time to the segment of its layer
     // cluster in times and weights, which starts at timedOffsets[c].
     struct KernelLayerClusterPositionSums {
@@ -294,8 +294,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     alpaka::memset(queue, cells, 0x0);
     auto energy = make_device_view<float>(queue, layerClusters.energy().energy());
     alpaka::memset(queue, energy, 0x0);
-    // per layer cluster: the sum of the position weights, the index of the seed (every layer cluster has one), and the
-    // key of the most energetic rechit (0 is below any rechit)
+    // per layer cluster: the sum of the position weights, the index of its seed (every layer cluster has exactly one:
+    // HGCalCLUEsteringAlgoWrapper numbers the clusters by their seeds), and the key of the most energetic rechit (0 is
+    // below any rechit)
     auto positionWeightSum = make_device_buffer<float[]>(queue, nLayerClusters);
     alpaka::memset(queue, positionWeightSum, 0x0);
     auto seedHit = make_device_buffer<uint32_t[]>(queue, nLayerClusters);
