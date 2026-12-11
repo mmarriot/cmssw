@@ -131,14 +131,15 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       return {sum / num, static_cast<float>(1. / std::sqrt(static_cast<double>(num)))};
     }
 
-    // Per rechit -> per layer cluster: the sum of the energies, the number of cells, the DetId of the seed, the key of
-    // the most energetic rechit and the number of rechits with a time
+    // Per rechit -> per layer cluster: the sum of the energies, the number of cells, the DetId and the index of the
+    // seed, the key of the most energetic rechit and the number of rechits with a time
     struct KernelLayerClusterEnergy {
       ALPAKA_FN_ACC void operator()(const Acc1D& acc,
                                     bool isScintillator,
                                     HGCalSoARecHitsDeviceCollection::ConstView recHits,
                                     HGCalSoARecHitsExtraDeviceCollection::ConstView recHitsClustering,
                                     reco::CaloClusterDeviceCollection::View layerClusters,
+                                    uint32_t* seedHit,
                                     uint64_t* maxEnergyKey,
                                     uint32_t* timedHits) const {
         for (auto i : uniform_elements(acc, recHits.metadata().size())) {
@@ -151,6 +152,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
           alpaka::atomicMax(acc, &maxEnergyKey[c], energyKey(recHits[i].energy(), i));
           if (recHitsClustering[i].isSeed() == 1) {
             layerClusters.indexes()[c].seedID() = recHits[i].detid();
+            seedHit[c] = i;
           }
           if (hasTime(isScintillator, recHits[i].timeError())) {
             alpaka::atomicAdd(acc, &timedHits[c], 1u);
@@ -161,7 +163,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
     // Per rechit -> per layer cluster: the weighted sums of the transverse positions and the sum of the weights.
     // The scintillator rechits are weighted by their energy, the silicon rechits within 1.3 cm (1+6 cells, for all
-    // thicknesses) of the most energetic one by max(thresholdW0 + log(energy / cluster energy), 0).
+    // thicknesses) of the seed by max(thresholdW0 + log(energy / cluster energy), 0). The seed, CLUE's density
+    // maximum, marks the core of a cluster with several cores or one hot cell better than the most energetic rechit.
     // Also copies the time and the time weight (1 / timeError^2) of each rechit with a time to the segment of its layer
     // cluster in times and weights, which starts at timedOffsets[c].
     struct KernelLayerClusterPositionSums {
@@ -173,7 +176,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                                     HGCalSoARecHitsExtraDeviceCollection::ConstView recHitsClustering,
                                     reco::CaloClusterDeviceCollection::View layerClusters,
                                     float* positionWeightSum,
-                                    const uint64_t* maxEnergyKey,
+                                    const uint32_t* seedHit,
                                     const uint32_t* timedOffsets,
                                     uint32_t* timedFilled,
                                     float* times,
@@ -201,9 +204,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             continue;
           }
 
-          const uint32_t maxHit = hitOfEnergyKey(maxEnergyKey[c]);
-          const float d1 = recHits[i].dim1() - recHits[maxHit].dim1();
-          const float d2 = recHits[i].dim2() - recHits[maxHit].dim2();
+          const uint32_t seed = seedHit[c];
+          const float d1 = recHits[i].dim1() - recHits[seed].dim1();
+          const float d2 = recHits[i].dim2() - recHits[seed].dim2();
           if (std::fmaf(d1, d1, d2 * d2) > positionDeltaRho2) {
             continue;
           }
@@ -216,8 +219,9 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       }
     };
 
-    // Per layer cluster: the transverse position from the weighted sums, or the one of its most energetic rechit if
-    // no rechit has a weight, z and the layer of its most energetic rechit, and the time from the times of its rechits.
+    // Per layer cluster: the transverse position from the weighted sums, or if no rechit has a weight the one of its
+    // seed (silicon) or of its most energetic rechit (scintillator), z and the layer of its most energetic rechit, and
+    // the time from the times of its rechits.
     // Also sets the columns not computed yet to the defaults of reco::CaloCluster.
     struct KernelLayerClusterPositionAndTime {
       ALPAKA_FN_ACC void operator()(const Acc1D& acc,
@@ -227,6 +231,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                                     HGCalSoARecHitsDeviceCollection::ConstView recHits,
                                     reco::CaloClusterDeviceCollection::View layerClusters,
                                     const float* positionWeightSum,
+                                    const uint32_t* seedHit,
                                     const uint64_t* maxEnergyKey,
                                     const uint32_t* timedOffsets,
                                     float* times,
@@ -244,8 +249,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
             position.x() = xy.x;
             position.y() = xy.y;
           } else {
-            position.x() = recHits[maxHit].dim1();
-            position.y() = recHits[maxHit].dim2();
+            position.x() = recHits[seedHit[c]].dim1();
+            position.y() = recHits[seedHit[c]].dim2();
           }
           position.z() = recHits[maxHit].dim3();
           position.layer() = recHits[maxHit].layer();
@@ -289,10 +294,11 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     alpaka::memset(queue, cells, 0x0);
     auto energy = make_device_view<float>(queue, layerClusters.energy().energy());
     alpaka::memset(queue, energy, 0x0);
-    // per layer cluster: the sum of the position weights, and the key of the most energetic rechit (0 is below any
-    // rechit)
+    // per layer cluster: the sum of the position weights, the index of the seed (every layer cluster has one), and the
+    // key of the most energetic rechit (0 is below any rechit)
     auto positionWeightSum = make_device_buffer<float[]>(queue, nLayerClusters);
     alpaka::memset(queue, positionWeightSum, 0x0);
+    auto seedHit = make_device_buffer<uint32_t[]>(queue, nLayerClusters);
     auto maxEnergyKey = make_device_buffer<uint64_t[]>(queue, nLayerClusters);
     alpaka::memset(queue, maxEnergyKey, 0x0);
     // The times and time weights of the rechits with a time, grouped by layer cluster: the ones of layer cluster c are
@@ -317,6 +323,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         recHits,
                         recHitsClustering,
                         layerClusters,
+                        seedHit.data(),
                         maxEnergyKey.data(),
                         timedHits.data());
     // inclusive scan of the counts, so timedOffsets[c + 1] is where the segment of layer cluster c ends
@@ -331,7 +338,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         recHitsClustering,
                         layerClusters,
                         positionWeightSum.data(),
-                        maxEnergyKey.data(),
+                        seedHit.data(),
                         timedOffsets.data(),
                         timedFilled.data(),
                         times.data(),
@@ -345,6 +352,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
                         recHits,
                         layerClusters,
                         positionWeightSum.data(),
+                        seedHit.data(),
                         maxEnergyKey.data(),
                         timedOffsets.data(),
                         times.data(),
