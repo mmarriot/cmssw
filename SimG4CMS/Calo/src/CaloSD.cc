@@ -282,6 +282,8 @@ G4bool CaloSD::ProcessHits(G4Step* aStep, G4TouchableHistory*) {
                               << theTrack->GetDefinition()->GetParticleName() << " primaryID= " << primaryID
                               << " currentID= (" << currentID[0] << ") previousID= (" << previousID[0] << ")";
 #endif
+  if (storeMoments_)
+    stepMidpoint_ = 0.5 * (aStep->GetPreStepPoint()->GetPosition() + aStep->GetPostStepPoint()->GetPosition());
   if (!hitExists(aStep, 0)) {
     currentHit[0] = createNewHit(aStep, theTrack, 0);
   } else {
@@ -309,6 +311,8 @@ bool CaloSD::ProcessHits(G4GFlashSpot* aSpot, G4TouchableHistory*) {
   G4StepPoint* fFakePostStepPoint = fFakeStep.GetPostStepPoint();
   fFakePreStepPoint->SetPosition(aSpot->GetPosition());
   fFakePostStepPoint->SetPosition(aSpot->GetPosition());
+  if (storeMoments_)
+    stepMidpoint_ = aSpot->GetPosition();
 
   G4TouchableHandle fTouchableHandle = aSpot->GetTouchableHandle();
   fFakePreStepPoint->SetTouchableHandle(fTouchableHandle);
@@ -657,6 +661,7 @@ CaloG4Hit* CaloSD::createNewHit(const G4Step* aStep, const G4Track* theTrack, in
     aHit = reusehit[k].back().release();
     aHit->setEM(0.f);
     aHit->setHadr(0.f);
+    aHit->resetMoments();
     reusehit[k].pop_back();
   } else {
     aHit = new CaloG4Hit;
@@ -721,6 +726,8 @@ CaloG4Hit* CaloSD::createNewHit(const G4Step* aStep, const G4Track* theTrack, in
 
 void CaloSD::updateHit(CaloG4Hit* aHit, int k) {
   aHit->addEnergyDeposit(edepositEM, edepositHAD);
+  if (storeMoments_)
+    aHit->addMoments(edepositEM + edepositHAD, stepMidpoint_.x(), stepMidpoint_.y());
 #ifdef EDM_ML_DEBUG
   edm::LogVerbatim("CaloSim") << "CaloSD: " << GetName() << " Add energy deposit in " << currentID[k]
                               << " Edep_em(MeV)= " << edepositEM << " Edep_had(MeV)= " << edepositHAD;
@@ -822,8 +829,14 @@ void CaloSD::update(const ::EndOfEvent*) {
     double ee(0.0);
 #endif
     int hc_entries = theHC[k]->entries();
+    if (storeMoments_) {
+      hitMoments_[k].clear();
+      hitMoments_[k].reserve(hc_entries);
+    }
     for (int i = 0; i < hc_entries; ++i) {
       bool ok = saveHit((*theHC[k])[i], k);
+      if (storeMoments_)
+        storeMoments((*theHC[k])[i], k);
       if (!ok) {
 #ifdef EDM_ML_DEBUG
         ++wrong;
@@ -869,6 +882,21 @@ void CaloSD::update(const ::EndOfEvent*) {
   }
   tkMap.erase(tkMap.begin(), tkMap.end());
   boundaryCrossingParentMap_.clear();
+}
+
+void CaloSD::setStoreMoments(bool store) {
+  if (store && isParameterized)
+    throw cms::Exception("Configuration") << "CaloSD " << GetName() << ": no hit moments with a parameterisation";
+  storeMoments_ = store;
+}
+
+void CaloSD::storeMoments(const CaloG4Hit* aHit, int k) {
+  // the energy as saveHit gives it to the PCaloHit: EM and hadronic parts in GeV, as floats, summed as floats
+  const float energy =
+      static_cast<float>(aHit->getEM() / CLHEP::GeV) + static_cast<float>(aHit->getHadr() / CLHEP::GeV);
+  const auto m = aHit->getMoments();
+  constexpr double cm2 = CLHEP::cm * CLHEP::cm;
+  hitMoments_[k].push_back({energy, m[1] / CLHEP::cm, m[2] / CLHEP::cm, m[3] / cm2, m[4] / cm2, m[5] / cm2});
 }
 
 void CaloSD::clearHits() {
