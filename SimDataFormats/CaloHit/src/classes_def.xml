@@ -40,4 +40,9 @@
   <class name="std::vector<MaterialInformation>"/>
   <class name="std::vector<const MaterialInformation*>"/>
   <class name="edm::Wrapper<std::vector<MaterialInformation>>" splitLevel="0"/>
+  <class name="PCaloHitMoments" ClassVersion="3">
+   <version ClassVersion="3" checksum="3783257095"/>
+  </class>
+  <class name="std::vector<PCaloHitMoments>"/>
+  <class name="edm::Wrapper<std::vector<PCaloHitMoments>>"/>
 </lcgdict>

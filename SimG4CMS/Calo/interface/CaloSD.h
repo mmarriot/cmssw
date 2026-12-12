@@ -18,6 +18,7 @@
 #include "SimG4Core/Notification/interface/EndOfEvent.h"
 #include "SimG4Core/Notification/interface/TrackWithHistory.h"
 #include "SimG4Core/SensitiveDetector/interface/SensitiveCaloDetector.h"
+#include "SimDataFormats/CaloHit/interface/PCaloHitMoments.h"
 
 #include "FWCore/MessageLogger/interface/MessageLogger.h"
 #include "FWCore/ParameterSet/interface/ParameterSetfwd.h"
@@ -71,6 +72,12 @@ public:
   void reset() override;
 
   bool isItFineCalo(const G4VTouchable* touch);
+
+  // The moments of each hit's deposits (PCaloHitMoments), one per PCaloHit of collection k and in its order, once
+  // setStoreMoments(true) was called (by CaloHitMomentsProducer, before the first event). For detectors whose hits
+  // all come from ProcessHits(G4Step*): not for shower libraries or parameterisations.
+  void setStoreMoments(bool store);
+  const std::vector<PCaloHitMoments>& hitMoments(int k = 0) const { return hitMoments_[k]; }
 
 protected:
   virtual double getEnergyDeposit(const G4Step* step);
@@ -130,6 +137,7 @@ private:
   void storeHit(CaloG4Hit*, int k = 0);
   bool saveHit(CaloG4Hit*, int k = 0);
   void cleanHitCollection();
+  void storeMoments(const CaloG4Hit*, int k);
 
 protected:
   // Data relative to primary particle (the one which triggers a shower)
@@ -198,6 +206,10 @@ private:
   std::vector<std::unique_ptr<CaloG4Hit>> reusehit[2];
   std::vector<Detector> fineDetectors_;
   bool doFineCaloThisStep_ = false;
+
+  bool storeMoments_ = false;
+  G4ThreeVector stepMidpoint_;
+  std::vector<PCaloHitMoments> hitMoments_[2];
 };
 
 #endif  // SimG4CMS_CaloSD_h
