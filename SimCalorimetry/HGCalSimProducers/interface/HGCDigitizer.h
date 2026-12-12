@@ -74,6 +74,14 @@ public:
 
   std::string digiCollection() { return digiCollection_; }
 
+  // The cells' unsmeared time of arrival in the in-time bunch crossing (ns, in the digitizer's frame: PCaloHit time
+  // plus tofDelay): when their in-time charge crosses tdcForToAOnset_fC, before the front end's jitter, time offset
+  // and quantisation. Sorted by DetId; a cell below the threshold has none. Valid from the last accumulate to
+  // finalizeEvent, and only with toaMode 1 (with toaMode 0 the digitizer keeps the charge-weighted sum instead).
+  // The charge is energy times keV2fC(), which HGCHEbackDigitizer sets to 1: for HEB the threshold is in keV.
+  std::vector<std::pair<unsigned int, float>> unsmearedToA() const;
+  bool toaModeByEnergy() const { return theDigitizer_->toaModeByEnergy(); }
+
 private:
   uint32_t getType() const;
 

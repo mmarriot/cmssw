@@ -34,6 +34,8 @@ public:
 private:
   //the digitizer
   bool premixStage1_, premixStage2_;
+  // Put the cells' unsmeared time of arrival (HGCDigitizer::unsmearedToA) as <digiCollection>UnsmearedToA.
+  bool storeUnsmearedToA_ = false;
   HGCDigitizer theDigitizer_;
   CLHEP::HepRandomEngine* randomEngine_ = nullptr;
 };
