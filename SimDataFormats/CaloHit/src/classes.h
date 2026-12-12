@@ -6,4 +6,5 @@
 #include "SimDataFormats/CaloHit/interface/PCaloHit.h"
 #include "SimDataFormats/CaloHit/interface/PCaloHitContainer.h"
 #include "SimDataFormats/CaloHit/interface/PassiveHit.h"
+#include "SimDataFormats/CaloHit/interface/PCaloHitMoments.h"
 #include "DataFormats/Common/interface/Wrapper.h"

@@ -24,6 +24,7 @@
 
 #include "SimG4CMS/Calo/interface/CaloHitID.h"
 #include "DataFormats/Math/interface/Point3D.h"
+#include <array>
 #include <iostream>
 
 #include "G4Allocator.hh"
@@ -78,6 +79,14 @@ public:
 
   double getEnergyDeposit() const { return (elem + hadr); }
 
+  // Where the hit's energy was deposited, filled only when the sensitive detector is asked to
+  // (CaloSD::setStoreMoments): {Σe, x, y, cxx, cxy, cyy}, the deposits' energy sum (MeV), energy-weighted mean global
+  // position (mm) and central second moments (mm², the variances clamped at 0 against rounding); each deposit at its
+  // step's midpoint, or at a GFlash spot's position; NaN for a hit of no energy
+  std::array<double, 6> getMoments() const;
+  void addMoments(double e, double x, double y);
+  void resetMoments() { moments.fill(0.); }
+
 private:
   math::XYZPoint entry;       //Entry point (Global coordinate)
   math::XYZPoint entryLocal;  //Entry point (Local  coordinate)
@@ -85,9 +94,14 @@ private:
   double elem;                //EnergyDeposit of EM particles
   double hadr;                //EnergyDeposit of HD particles
   double theIncidentEnergy;   //Energy of the primary particle
-  CaloHitID hitID;            //Identification number of the hit given
-                              //by primary particle, Cell ID, Time of
-                              //the hit
+  // {Σe, Σe·u, Σe·v, Σe·u², Σe·u·v, Σe·v²}, with (u, v) a deposit's (x, y) minus momentsOrigin, the hit's first
+  // deposit: about a point among the deposits, the central moments do not come from differences of squares of
+  // global coordinates, which lose ~1e-16·r² at a radius r
+  std::array<double, 6> moments{};
+  std::array<double, 2> momentsOrigin{};
+  CaloHitID hitID;  //Identification number of the hit given
+                    //by primary particle, Cell ID, Time of
+                    //the hit
 };
 
 class CaloG4HitLess {
