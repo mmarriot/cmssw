@@ -56,6 +56,10 @@ namespace truth {
     // name a cell with their DetId.
     void setCellKeyed(HitChannel channel, bool value) { cellKeyed_[static_cast<std::size_t>(channel)] = value; }
 
+    // Whether a timed channel also keeps the energy-weighted mean time of each merged
+    // hit, beside the earliest, and sums its energies exactly as an untimed channel does.
+    void setMeanTimes(HitChannel channel, bool value) { meanTimed_[static_cast<std::size_t>(channel)] = value; }
+
     static uint64_t simKey(uint64_t eventId, uint32_t trackId) { return simObjectKey(eventId, trackId); }
 
     [[nodiscard]] LogicalGraphHitIndex finish();
@@ -90,6 +94,25 @@ namespace truth {
     // The same merge for a channel with a time per hit: times[i] belongs to hits[i]
     // before and after, and a merged entry keeps the earliest time.
     static void coalesce(HitList& hits, std::vector<float>& times, bool cellKeyed);
+
+    // The merge for a channel with mean times: the energies exactly as coalesce(hits,
+    // cellKeyed) sums them, times[i] the earliest and meanTimes[i] the energy-weighted
+    // mean time of merged hit i.
+    static void coalesce(HitList& hits, std::vector<float>& times, std::vector<float>& meanTimes, bool cellKeyed);
+
+    // The order the merges sort into, and whether two hits merge.
+    static bool keyLess(Hit const& a, Hit const& b) {
+      return a.detId != b.detId ? a.detId < b.detId : a.recHitIndex < b.recHitIndex;
+    }
+    static bool sameKey(Hit const& a, Hit const& b, bool cellKeyed) {
+      return a.detId == b.detId && (!cellKeyed || a.recHitIndex == b.recHitIndex);
+    }
+
+    // How a channel's direct hits are coalesced: without time, with the earliest, or
+    // with the earliest and the mean (setMeanTimes). A channel that also took untimed
+    // hits has lists out of step and keeps no time.
+    enum class Timing { None, Earliest, EarliestAndMean };
+    Timing coalesceChannel(std::size_t ch, std::vector<std::vector<float>>& meanTimes);
 
     // Whether every particle has one time per hit.
     [[nodiscard]] static bool timesInStep(std::vector<HitList> const& hits,
@@ -172,6 +195,7 @@ namespace truth {
     // directHits_. Filled only for a channel that addTimedHit fills.
     std::array<std::vector<std::vector<float>>, kNumHitChannels> directTimes_;
     std::array<bool, kNumHitChannels> timed_{};
+    std::array<bool, kNumHitChannels> meanTimed_{};
   };
 
 }  // namespace truth

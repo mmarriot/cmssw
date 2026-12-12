@@ -93,19 +93,13 @@ namespace truth {
     // Sort by detId, then recHitIndex. kInvalidRecHitIndex == UINT32_MAX sorts
     // last, so the first entry of each detId run already carries the valid index
     // when one exists.
-    std::sort(hits.begin(), hits.end(), [](Hit const& a, Hit const& b) {
-      if (a.detId != b.detId)
-        return a.detId < b.detId;
-      return a.recHitIndex < b.recHitIndex;
-    });
+    std::sort(hits.begin(), hits.end(), keyLess);
 
     // In-place merge of consecutive entries that share a key: the detId, or the
     // (detId, cell) pair where a DetId names a module and the cell is the digi channel.
     std::size_t w = 0;
     for (std::size_t r = 0; r < hits.size(); ++r) {
-      const bool sameKey =
-          w > 0 && hits[w - 1].detId == hits[r].detId && (!cellKeyed || hits[w - 1].recHitIndex == hits[r].recHitIndex);
-      if (sameKey) {
+      if (w > 0 && sameKey(hits[w - 1], hits[r], cellKeyed)) {
         hits[w - 1].energy += hits[r].energy;
         if (hits[w - 1].recHitIndex == Hit::kInvalidRecHitIndex && hits[r].recHitIndex != Hit::kInvalidRecHitIndex)
           hits[w - 1].recHitIndex = hits[r].recHitIndex;
@@ -136,11 +130,7 @@ namespace truth {
     // The order coalesce(hits, cellKeyed) sorts into, applied to both lists.
     std::vector<uint32_t> order(hits.size());
     std::iota(order.begin(), order.end(), 0u);
-    std::stable_sort(order.begin(), order.end(), [&hits](uint32_t a, uint32_t b) {
-      if (hits[a].detId != hits[b].detId)
-        return hits[a].detId < hits[b].detId;
-      return hits[a].recHitIndex < hits[b].recHitIndex;
-    });
+    std::stable_sort(order.begin(), order.end(), [&hits](uint32_t a, uint32_t b) { return keyLess(hits[a], hits[b]); });
 
     HitList mergedHits;
     std::vector<float> mergedTimes;
@@ -148,9 +138,7 @@ namespace truth {
     mergedTimes.reserve(hits.size());
     for (const uint32_t r : order) {
       Hit const& hit = hits[r];
-      const bool sameKey = !mergedHits.empty() && mergedHits.back().detId == hit.detId &&
-                           (!cellKeyed || mergedHits.back().recHitIndex == hit.recHitIndex);
-      if (sameKey) {
+      if (!mergedHits.empty() && sameKey(mergedHits.back(), hit, cellKeyed)) {
         mergedHits.back().energy += hit.energy;
         if (mergedHits.back().recHitIndex == Hit::kInvalidRecHitIndex && hit.recHitIndex != Hit::kInvalidRecHitIndex)
           mergedHits.back().recHitIndex = hit.recHitIndex;
@@ -169,6 +157,61 @@ namespace truth {
         times.push_back(mergedTimes[i]);
       }
     }
+  }
+
+  void LogicalGraphHitIndexBuilder::coalesce(HitList& hits,
+                                             std::vector<float>& times,
+                                             std::vector<float>& meanTimes,
+                                             bool cellKeyed) {
+    std::vector<uint32_t> order(hits.size());
+    std::iota(order.begin(), order.end(), 0u);
+    std::sort(order.begin(), order.end(), [&hits](uint32_t a, uint32_t b) { return keyLess(hits[a], hits[b]); });
+
+    // One group per merged hit: addTimedHit takes only positive energies, so no merged
+    // hit is dropped and the groups are the merged hits, in the same key order.
+    // The mean is Σe·t / Σe with both sums in double, so it lies between the hits' times; the merged hit's float
+    // energy, summed in another order, need not.
+    std::vector<float> earliest;
+    std::vector<double> energy, energyTime;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      Hit const& hit = hits[order[i]];
+      const float time = times[order[i]];
+      if (i > 0 && sameKey(hits[order[i - 1]], hit, cellKeyed)) {
+        earliest.back() = std::min(earliest.back(), time);
+        energy.back() += hit.energy;
+        energyTime.back() += static_cast<double>(hit.energy) * time;
+      } else {
+        earliest.push_back(time);
+        energy.push_back(hit.energy);
+        energyTime.push_back(static_cast<double>(hit.energy) * time);
+      }
+    }
+
+    coalesce(hits, cellKeyed);
+    times = std::move(earliest);
+    meanTimes.resize(hits.size());
+    for (std::size_t i = 0; i < hits.size(); ++i)
+      meanTimes[i] = static_cast<float>(energyTime[i] / energy[i]);
+  }
+
+  LogicalGraphHitIndexBuilder::Timing LogicalGraphHitIndexBuilder::coalesceChannel(
+      std::size_t ch, std::vector<std::vector<float>>& meanTimes) {
+    auto& direct = directHits_[ch];
+    auto& times = directTimes_[ch];
+    const Timing timing = !(timed_[ch] && timesInStep(direct, times)) ? Timing::None
+                          : meanTimed_[ch]                            ? Timing::EarliestAndMean
+                                                                      : Timing::Earliest;
+    if (timing == Timing::EarliestAndMean)
+      meanTimes.resize(direct.size());
+    for (std::size_t particleId = 0; particleId < direct.size(); ++particleId) {
+      if (timing == Timing::None)
+        coalesce(direct[particleId], cellKeyed_[ch]);
+      else if (timing == Timing::Earliest)
+        coalesce(direct[particleId], times[particleId], cellKeyed_[ch]);
+      else
+        coalesce(direct[particleId], times[particleId], meanTimes[particleId], cellKeyed_[ch]);
+    }
+    return timing;
   }
 
   void LogicalGraphHitIndexBuilder::collectSubgraphParticles(uint32_t particleId,
@@ -522,16 +565,12 @@ namespace truth {
       if (!channelTouched_[ch])
         continue;
 
-      auto& direct = directHits_[ch];
-      auto& times = directTimes_[ch];
-      // A channel that also took untimed hits has lists out of step; it keeps no time.
-      const bool timed = timed_[ch] && timesInStep(direct, times);
-      for (std::size_t particleId = 0; particleId < direct.size(); ++particleId) {
-        if (timed)
-          coalesce(direct[particleId], times[particleId], cellKeyed_[ch]);
-        else
-          coalesce(direct[particleId], cellKeyed_[ch]);
-      }
+      auto const& direct = directHits_[ch];
+      auto const& times = directTimes_[ch];
+      std::vector<std::vector<float>> meanTimes;
+      const Timing timing = coalesceChannel(ch, meanTimes);
+      const bool timed = timing != Timing::None;
+      const bool meanTimed = timing == Timing::EarliestAndMean;
 
       auto& out = channels[ch];
       out.cellKeyed = cellKeyed_[ch];
@@ -545,11 +584,16 @@ namespace truth {
 
       if (timed)
         out.directHitTimes.reserve(total);
+      if (meanTimed)
+        out.directHitMeanTimes.reserve(total);
       for (const uint32_t particleId : slotToParticle) {
         auto const& hits = direct[particleId];
         out.directHits.insert(out.directHits.end(), hits.begin(), hits.end());
         if (timed)
           out.directHitTimes.insert(out.directHitTimes.end(), times[particleId].begin(), times[particleId].end());
+        if (meanTimed)
+          out.directHitMeanTimes.insert(
+              out.directHitMeanTimes.end(), meanTimes[particleId].begin(), meanTimes[particleId].end());
         out.dfsOffsets.push_back(static_cast<uint32_t>(out.directHits.size()));
       }
     }
@@ -567,19 +611,13 @@ namespace truth {
       if (!channelTouched_[ch])
         continue;
 
-      auto& direct = directHits_[ch];
-      auto& times = directTimes_[ch];
+      auto const& direct = directHits_[ch];
+      auto const& times = directTimes_[ch];
 
       // Coalesce the per-particle direct-hit lists once, so the subgraph
       // aggregation and the CSR build both operate on sorted, de-duplicated spans.
-      // A channel that also took untimed hits has lists out of step; it keeps no time.
-      const bool timed = timed_[ch] && timesInStep(direct, times);
-      for (std::size_t particleId = 0; particleId < direct.size(); ++particleId) {
-        if (timed)
-          coalesce(direct[particleId], times[particleId], cellKeyed_[ch]);
-        else
-          coalesce(direct[particleId], cellKeyed_[ch]);
-      }
+      std::vector<std::vector<float>> meanTimes;
+      const Timing timing = coalesceChannel(ch, meanTimes);
 
       std::vector<HitList> subgraph(nParticles_);
       std::vector<uint8_t> visited(nParticles_, 0);
@@ -606,10 +644,15 @@ namespace truth {
       buildHitCSR(direct, out.directOffsets, out.directHits);
       buildHitCSR(subgraph, out.subgraphOffsets, out.subgraphHits);
       // Times for the direct hits only, concatenated in the order buildHitCSR uses.
-      if (timed) {
+      if (timing != Timing::None) {
         out.directHitTimes.reserve(out.directHits.size());
         for (auto const& list : times)
           out.directHitTimes.insert(out.directHitTimes.end(), list.begin(), list.end());
+      }
+      if (timing == Timing::EarliestAndMean) {
+        out.directHitMeanTimes.reserve(out.directHits.size());
+        for (auto const& list : meanTimes)
+          out.directHitMeanTimes.insert(out.directHitMeanTimes.end(), list.begin(), list.end());
       }
     }
 
