@@ -293,6 +293,17 @@ void HGCDigitizer::initializeEvent(edm::Event const& e, edm::EventSetup const& e
 }
 
 //
+std::vector<std::pair<unsigned int, float>> HGCDigitizer::unsmearedToA() const {
+  std::vector<std::pair<unsigned int, float>> toa;
+  for (auto const& [id, cell] : *simHitAccumulator_) {
+    if (cell.hit_info[1][thisBx_] != 0.f)
+      toa.emplace_back(id, cell.hit_info[1][thisBx_]);
+  }
+  // the accumulator's iteration order depends on its bucket history
+  std::sort(toa.begin(), toa.end());
+  return toa;
+}
+
 void HGCDigitizer::finalizeEvent(edm::Event& e, edm::EventSetup const& es, CLHEP::HepRandomEngine* hre) {
   hitRefs_bx0.clear();
   PhitRefs_bx0.clear();

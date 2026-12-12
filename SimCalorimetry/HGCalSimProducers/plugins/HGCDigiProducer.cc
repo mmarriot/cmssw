@@ -5,6 +5,7 @@
 #include "FWCore/Framework/interface/stream/EDProducer.h"
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/ServiceRegistry/interface/Service.h"
+#include "FWCore/Utilities/interface/Exception.h"
 #include "FWCore/Utilities/interface/StreamID.h"
 
 //
@@ -17,6 +18,16 @@ HGCDigiProducer::HGCDigiProducer(edm::ParameterSet const& pset,
     producesCollector.produces<PHGCSimAccumulator>(theDigitizer_.digiCollection());
   } else {
     producesCollector.produces<HGCalDigiCollection>(theDigitizer_.digiCollection());
+  }
+  storeUnsmearedToA_ = pset.getParameter<bool>("storeUnsmearedToA");
+  if (storeUnsmearedToA_) {
+    if (premixStage1_)
+      throw cms::Exception("Configuration") << "HGCDigiProducer: storeUnsmearedToA needs classic mixing, not premixing";
+    if (theDigitizer_.toaModeByEnergy())
+      throw cms::Exception("Configuration") << "HGCDigiProducer: storeUnsmearedToA needs toaMode 1 (threshold "
+                                               "crossing): toaMode 0 keeps a charge-weighted time sum";
+    producesCollector.produces<std::vector<std::pair<unsigned int, float>>>(theDigitizer_.digiCollection() +
+                                                                            "UnsmearedToA");
   }
 }
 
@@ -32,6 +43,9 @@ void HGCDigiProducer::initializeEvent(edm::Event const& event, edm::EventSetup c
 
 //
 void HGCDigiProducer::finalizeEvent(edm::Event& event, edm::EventSetup const& es) {
+  if (storeUnsmearedToA_)
+    event.put(std::make_unique<std::vector<std::pair<unsigned int, float>>>(theDigitizer_.unsmearedToA()),
+              theDigitizer_.digiCollection() + "UnsmearedToA");
   theDigitizer_.finalizeEvent(event, es, randomEngine_);
   randomEngine_ = nullptr;  // to precent access outside event
 }
