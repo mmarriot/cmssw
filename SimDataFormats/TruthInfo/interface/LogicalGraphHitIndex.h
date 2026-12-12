@@ -77,6 +77,9 @@ namespace truth {
       // The time of each direct hit in ns, the earliest one of its cell, in the order of
       // directHits. Empty on a channel that carries no time.
       std::vector<float> directHitTimes;
+      // The energy-weighted mean time of each direct hit's cell in ns, in the order of
+      // directHits. Empty on a channel that carries none (the producer's caloHitTimes).
+      std::vector<float> directHitMeanTimes;
       // Whether recHitIndex holds a cell, so that two hits on one detId are two cells.
       // isCellKeyed() reads the Tracker channel as cell keyed whatever this flag says. An
       // index digitised before the tracker cells carries none: truth::isModuleKeyedTracker.
@@ -160,14 +163,13 @@ namespace truth {
     // The times of directHits(channel, particleId), one per hit. Empty when the channel
     // carries no time.
     [[nodiscard]] std::span<const float> directHitTimes(HitChannel channel, uint32_t particleId) const {
-      Channel const* channelData = channelOrNull(channel);
-      if (channelData == nullptr || channelData->directHitTimes.size() != channelData->directHits.size())
-        return {};
-      const auto hits = directHits(channel, particleId);
-      if (hits.empty())
-        return {};
-      const auto begin = static_cast<std::size_t>(hits.data() - channelData->directHits.data());
-      return std::span<const float>(channelData->directHitTimes.data() + begin, hits.size());
+      return perDirectHit(channel, particleId, &Channel::directHitTimes);
+    }
+
+    // The energy-weighted mean times of directHits(channel, particleId), one per hit.
+    // Empty when the channel carries none.
+    [[nodiscard]] std::span<const float> directHitMeanTimes(HitChannel channel, uint32_t particleId) const {
+      return perDirectHit(channel, particleId, &Channel::directHitMeanTimes);
     }
 
     // Whether the hits of a channel are keyed by (detId, cell), the cell in recHitIndex.
@@ -225,6 +227,20 @@ namespace truth {
     [[nodiscard]] Channel const* channelOrNull(HitChannel channel) const {
       const std::size_t channelIndex = index(channel);
       return channelIndex < channels_.size() ? &channels_[channelIndex] : nullptr;
+    }
+
+    // The entries of a per-direct-hit member that belong to directHits(channel, particleId).
+    [[nodiscard]] std::span<const float> perDirectHit(HitChannel channel,
+                                                      uint32_t particleId,
+                                                      std::vector<float> Channel::* member) const {
+      Channel const* channelData = channelOrNull(channel);
+      if (channelData == nullptr || (channelData->*member).size() != channelData->directHits.size())
+        return {};
+      const auto hits = directHits(channel, particleId);
+      if (hits.empty())
+        return {};
+      const auto begin = static_cast<std::size_t>(hits.data() - channelData->directHits.data());
+      return std::span<const float>((channelData->*member).data() + begin, hits.size());
     }
 
     uint32_t nParticles_ = 0;
