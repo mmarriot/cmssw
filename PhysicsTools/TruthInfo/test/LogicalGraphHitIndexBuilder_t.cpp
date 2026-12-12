@@ -3,6 +3,8 @@
 #include "Utilities/Testing/interface/CppUnit_testdriver.icpp"
 #include "cppunit/extensions/HelperMacros.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "SimDataFormats/TruthInfo/interface/LogicalGraphHitIndex.h"
@@ -29,6 +31,8 @@ class TestLogicalGraphHitIndexBuilder : public CppUnit::TestFixture {
   CPPUNIT_TEST(testSubgraphViewKeepsTrackerCellsApart);
   CPPUNIT_TEST(testTimedChannelKeepsTimesInStep);
   CPPUNIT_TEST(testMixedChannelCarriesNoTime);
+  CPPUNIT_TEST(testMeanTimesKnownAnswer);
+  CPPUNIT_TEST(testMeanTimesKeepUntimedEnergies);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -37,6 +41,8 @@ public:
   void testSubgraphDiamondCountsSharedDescendantOnce();
   void testSharedStoreKeepsEachHitOnce();
   void testSharedStoreFallsBackWhenNotAForest();
+  void testMeanTimesKnownAnswer();
+  void testMeanTimesKeepUntimedEnergies();
   void testSharedStoreWalksThroughAGenOnlyChild();
   void testSharedStoreWalksThroughAGenOnlyCycle();
   void testSubgraphViewKeepsTrackerCellsApart();
@@ -344,5 +350,104 @@ void TestLogicalGraphHitIndexBuilder::testMixedChannelCarriesNoTime() {
     CPPUNIT_ASSERT_EQUAL(shared, builder.usedSharedStore());
     CPPUNIT_ASSERT_EQUAL(std::size_t(2), index.directHits(truth::HitChannel::MTD, 0).size());
     CPPUNIT_ASSERT(index.directHitTimes(truth::HitChannel::MTD, 0).empty());
+  }
+}
+
+void TestLogicalGraphHitIndexBuilder::testMeanTimesKnownAnswer() {
+  // REQUIRED, in both layouts: with mean times, a cell keeps its earliest and its
+  // energy-weighted mean time; a single hit's mean is its time; without them, or on a
+  // channel that did not ask, the mean times are empty.
+  const auto calo = truth::HitChannel::Calo;
+  for (const bool shared : {true, false}) {
+    for (const bool mean : {true, false}) {
+      truth::LogicalGraphHitIndexBuilder builder(1, shared);
+      builder.setSimTrackForParticle(0, 0, 100);
+      builder.setMeanTimes(calo, mean);
+      builder.addTimedHit(calo, 0, 100, 10, 1.0f, 0, 2.0f);
+      builder.addTimedHit(calo, 0, 100, 10, 3.0f, 0, 6.0f);
+      builder.addTimedHit(calo, 0, 100, 11, 2.0f, 1, 0.7f);
+      builder.addTimedHit(truth::HitChannel::MTD, 0, 100, 50, 1.0f, 1, 2.0f);
+      const auto index = builder.finish();
+      const auto times = index.directHitTimes(calo, 0);
+      const auto meanTimes = index.directHitMeanTimes(calo, 0);
+      CPPUNIT_ASSERT_EQUAL(std::size_t(2), times.size());
+      CPPUNIT_ASSERT_EQUAL(2.0f, times[0]);
+      CPPUNIT_ASSERT_EQUAL(0.7f, times[1]);
+      CPPUNIT_ASSERT(index.directHitMeanTimes(truth::HitChannel::MTD, 0).empty());
+      if (!mean) {
+        CPPUNIT_ASSERT(meanTimes.empty());
+        continue;
+      }
+      CPPUNIT_ASSERT_EQUAL(std::size_t(2), meanTimes.size());
+      CPPUNIT_ASSERT_EQUAL(5.0f, meanTimes[0]);
+      CPPUNIT_ASSERT_EQUAL(0.7f, meanTimes[1]);
+    }
+  }
+  // The mean lies between the hits' times: two hits at 10 ns whose float energy sum rounds up a whole ulp
+  // (1 + 7e-8 -> 1 + 2^-23) still have the mean 10 ns, not a float below it.
+  for (const bool shared : {true, false}) {
+    truth::LogicalGraphHitIndexBuilder builder(1, shared);
+    builder.setSimTrackForParticle(0, 0, 100);
+    builder.setMeanTimes(calo, true);
+    builder.addTimedHit(calo, 0, 100, 10, 1.0f, 0, 10.0f);
+    builder.addTimedHit(calo, 0, 100, 10, 7e-8f, 0, 10.0f);
+    const auto index = builder.finish();
+    CPPUNIT_ASSERT_EQUAL(10.0f, index.directHitMeanTimes(calo, 0)[0]);
+  }
+}
+
+void TestLogicalGraphHitIndexBuilder::testMeanTimesKeepUntimedEnergies() {
+  // REQUIRED, in both layouts: a channel with mean times sums its cells' energies bit for
+  // bit as the untimed channel does. 200 hits on 5 cells, in a scrambled order, with
+  // energies over six decades: enough for std::sort to partition (above 16 entries) and
+  // for the summation order to matter, which the insertion-order sums show.
+  constexpr std::size_t kHits = 200;
+  constexpr uint32_t kCells = 5;
+  const auto calo = truth::HitChannel::Calo;
+  for (const bool shared : {true, false}) {
+    truth::LogicalGraphHitIndexBuilder untimed(1, shared), timed(1, shared);
+    untimed.setSimTrackForParticle(0, 0, 100);
+    timed.setSimTrackForParticle(0, 0, 100);
+    timed.setMeanTimes(calo, true);
+    std::map<uint32_t, float> insertionSum, earliest;
+    std::map<uint32_t, double> energy, energyTime;
+    for (std::size_t i = 0; i < kHits; ++i) {
+      const std::size_t j = i * 37 % kHits;
+      const uint32_t detId = 10 + j % kCells;
+      const float e = std::pow(10.f, -3.f + 6.f * float(j * 53 % kHits) / float(kHits - 1));
+      const float t = float(j * 7 % 25) + 0.25f;
+      untimed.addHit(calo, 0, 100, detId, e, 0);
+      timed.addTimedHit(calo, 0, 100, detId, e, 0, t);
+      insertionSum[detId] += e;
+      earliest[detId] = earliest.count(detId) ? std::min(earliest[detId], t) : t;
+      energy[detId] += e;
+      energyTime[detId] += double(e) * t;
+    }
+    const auto a = untimed.finish();
+    const auto b = timed.finish();
+    const auto hitsA = a.directHits(calo, 0);
+    const auto hitsB = b.directHits(calo, 0);
+    const auto times = b.directHitTimes(calo, 0);
+    const auto meanTimes = b.directHitMeanTimes(calo, 0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(kCells), hitsA.size());
+    CPPUNIT_ASSERT_EQUAL(hitsA.size(), hitsB.size());
+    CPPUNIT_ASSERT_EQUAL(hitsB.size(), meanTimes.size());
+    bool orderMatters = false;
+    for (std::size_t i = 0; i < hitsA.size(); ++i) {
+      CPPUNIT_ASSERT_EQUAL(hitsA[i].detId, hitsB[i].detId);
+      CPPUNIT_ASSERT_EQUAL(hitsA[i].energy, hitsB[i].energy);
+      orderMatters |= insertionSum[hitsA[i].detId] != hitsA[i].energy;
+      CPPUNIT_ASSERT_EQUAL(earliest[hitsB[i].detId], times[i]);
+      const double mean = energyTime[hitsB[i].detId] / energy[hitsB[i].detId];
+      CPPUNIT_ASSERT_DOUBLES_EQUAL(mean, meanTimes[i], 1e-5 * mean);
+    }
+    CPPUNIT_ASSERT(orderMatters);
+    if (!shared) {
+      const auto subA = a.subgraphHits(calo, 0);
+      const auto subB = b.subgraphHits(calo, 0);
+      CPPUNIT_ASSERT_EQUAL(subA.size(), subB.size());
+      for (std::size_t i = 0; i < subA.size(); ++i)
+        CPPUNIT_ASSERT_EQUAL(subA[i].energy, subB[i].energy);
+    }
   }
 }

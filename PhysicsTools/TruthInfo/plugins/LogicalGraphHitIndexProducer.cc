@@ -42,19 +42,13 @@
 #include "SimDataFormats/TruthInfo/interface/Graph.h"
 #include "SimDataFormats/TruthInfo/interface/LogicalGraphHitIndex.h"
 #include "PhysicsTools/TruthInfo/interface/LogicalGraphHitIndexBuilder.h"
+#include "PhysicsTools/TruthInfo/interface/SimTrackParticles.h"
 #include "PhysicsTools/TruthInfo/interface/TrackerCells.h"
 #include "SimDataFormats/TruthInfo/interface/TruthGraph.h"
 
 #include "SimCalorimetry/HGCalAssociatorProducers/interface/DetIdRecHitMap.h"
 
 namespace {
-
-  uint32_t checkedTrackId(int64_t key) {
-    if (key < 0 || key > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()))
-      return 0;
-
-    return static_cast<uint32_t>(key);
-  }
 
   // Map a config channel name to its HitChannel; false if unknown.
   bool channelFromName(std::string const& name, truth::HitChannel& out) {
@@ -139,6 +133,8 @@ private:
   // Convert the HCAL simulation DetIds to reco DetIds with HcalHitRelabeller.
   bool doHcalRelabelling_ = true;
   bool sharedSubgraphStore_ = false;
+  // Give the Calo channel's hits their earliest and energy-weighted mean PCaloHit times.
+  bool caloHitTimes_ = false;
 };
 
 TruthLogicalGraphHitIndexProducer::TruthLogicalGraphHitIndexProducer(edm::ParameterSet const& cfg)
@@ -150,7 +146,8 @@ TruthLogicalGraphHitIndexProducer::TruthLogicalGraphHitIndexProducer(edm::Parame
       muonSimHitTags_(cfg.getParameter<std::vector<edm::InputTag>>("muonSimHitCollections")),
       geomToken_(esConsumes<CaloGeometry, CaloGeometryRecord>()),
       doHcalRelabelling_(cfg.getParameter<bool>("doHcalRelabelling")),
-      sharedSubgraphStore_(cfg.getParameter<bool>("sharedSubgraphStore")) {
+      sharedSubgraphStore_(cfg.getParameter<bool>("sharedSubgraphStore")),
+      caloHitTimes_(cfg.getParameter<bool>("caloHitTimes")) {
   simHitTokens_.reserve(simHitTags_.size());
   for (auto const& tag : simHitTags_) {
     simHitTokens_.push_back(consumes<std::vector<PCaloHit>>(tag));
@@ -237,6 +234,11 @@ void TruthLogicalGraphHitIndexProducer::fillDescriptions(edm::ConfigurationDescr
           "truth::SubgraphHitView, which is correct in both layouts. Set false to write the materialised layout. "
           "Reading either layout is automatic.");
 
+  desc.add<bool>("caloHitTimes", false)
+      ->setComment(
+          "Give each Calo hit its earliest and energy-weighted mean PCaloHit time (Channel::directHitTimes, "
+          "directHitMeanTimes), in ns as the PCaloHits carry them. The energies stay those of the untimed channel.");
+
   desc.add<edm::InputTag>("mtdSimLayerClusters", edm::InputTag("mix", "MergedMtdTruthLC"))
       ->setComment(
           "MtdSimLayerCluster collection (BTL/ETL), keyed by (EncodedEventId, SimTrack trackId). The MTD "
@@ -256,6 +258,7 @@ void TruthLogicalGraphHitIndexProducer::produce(edm::StreamID, edm::Event& event
   auto const* recHitMap = hRecHitMap.isValid() ? &(*hRecHitMap) : nullptr;
 
   truth::LogicalGraphHitIndexBuilder builder(graph.nParticles(), sharedSubgraphStore_);
+  builder.setMeanTimes(truth::HitChannel::Calo, caloHitTimes_);
 
   fillTrackToParticleMap(graph, rawGraph, builder);
 
@@ -293,29 +296,9 @@ void TruthLogicalGraphHitIndexProducer::produce(edm::StreamID, edm::Event& event
 void TruthLogicalGraphHitIndexProducer::fillTrackToParticleMap(truth::Graph const& graph,
                                                                TruthGraph const& rawGraph,
                                                                truth::LogicalGraphHitIndexBuilder& builder) const {
-  for (uint32_t particleId = 0; particleId < graph.nParticles(); ++particleId) {
-    auto const& particle = graph.particles()[particleId];
-    if (!particle.hasSim())
-      continue;
-
-    const int32_t simNode = particle.simNode;
-    if (simNode < 0)
-      continue;
-
-    const uint32_t simNodeU32 = static_cast<uint32_t>(simNode);
-    if (simNodeU32 >= rawGraph.nNodes())
-      continue;
-
-    auto const& ref = rawGraph.nodeRef(simNodeU32);
-    if (ref.kind() != TruthGraph::NodeKind::SimTrack)
-      continue;
-
-    const uint32_t trackId = checkedTrackId(ref.key());
-    if (trackId == 0)
-      continue;
-
-    builder.setSimTrackForParticle(particleId, rawGraph.nodeEventId(simNodeU32), trackId);
-  }
+  truth::forEachSimTrackParticle(graph, rawGraph, [&builder](uint32_t particleId, uint64_t eventId, uint32_t trackId) {
+    builder.setSimTrackForParticle(particleId, eventId, trackId);
+  });
 
   for (uint32_t parentId = 0; parentId < graph.nParticles(); ++parentId) {
     for (const uint32_t vertexId : graph.decayVertices(parentId)) {
@@ -375,12 +358,21 @@ void TruthLogicalGraphHitIndexProducer::fillSimHits(edm::Event& event,
         }
       }
 
-      builder.addHit(truth::HitChannel::Calo,
-                     simHit.eventId().rawId(),
-                     static_cast<uint32_t>(geantTrackId),
-                     detId,
-                     simHit.energy(),
-                     recHitIndex);
+      if (caloHitTimes_)
+        builder.addTimedHit(truth::HitChannel::Calo,
+                            simHit.eventId().rawId(),
+                            static_cast<uint32_t>(geantTrackId),
+                            detId,
+                            simHit.energy(),
+                            recHitIndex,
+                            simHit.time());
+      else
+        builder.addHit(truth::HitChannel::Calo,
+                       simHit.eventId().rawId(),
+                       static_cast<uint32_t>(geantTrackId),
+                       detId,
+                       simHit.energy(),
+                       recHitIndex);
     }
   }
 }
