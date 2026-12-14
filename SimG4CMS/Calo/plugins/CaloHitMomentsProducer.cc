@@ -1,7 +1,5 @@
-// Puts the moments of the deposits behind each PCaloHit of the configured calorimeter collections, as
-// g4SimHits:<collection>Moments (std::vector<PCaloHitMoments>, parallel to the PCaloHits). Before its thread's first
-// event it asks each collection's sensitive detector to keep them (CaloSD::setStoreMoments), which costs nothing when
-// no producer asks. Added to g4SimHits by SimG4CMS.Calo.customiseCaloHitMoments.
+// Puts g4SimHits:<collection>Moments, a std::vector<PCaloHitMoments> parallel to the PCaloHits,
+// for each configured calorimeter collection. Enabled by SimG4CMS.Calo.customiseCaloHitMoments.
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
@@ -35,7 +33,7 @@ public:
   }
 
 private:
-  // Not at BeginOfRun, which the master thread signals: the sensitive detectors are per worker thread.
+  // Sensitive detectors live on the worker threads, so find them at the first event, not at BeginOfRun.
   void update(const BeginOfEvent*) override {
     if (!detectors_.empty())
       return;

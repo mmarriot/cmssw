@@ -7,7 +7,7 @@ using Catch::Matchers::WithinRel;
 
 TEST_CASE("CaloG4Hit moments", "[CaloG4Hit]") {
   SECTION("a known answer") {
-    // e 1 at (1, 0) and e 3 at (5, 4): mean (4, 3); cxx = cyy = cxy = (1·9 + 3·1)/4 = 3
+    // mean (4, 3); every second moment is (1*9 + 3*1) / 4 = 3
     CaloG4Hit hit;
     hit.addMoments(1., 1., 0.);
     hit.addMoments(3., 5., 4.);
@@ -32,7 +32,7 @@ TEST_CASE("CaloG4Hit moments", "[CaloG4Hit]") {
   }
 
   SECTION("a 1 µm spread at 1.5 m") {
-    // two equal deposits 2 µm apart in x: cxx = (1e-3 mm)²
+    // two equal deposits 2 um apart: cxx = (1e-3 mm)^2
     CaloG4Hit hit;
     hit.addMoments(1., 1500., 0.);
     hit.addMoments(1., 1500.002, 0.);

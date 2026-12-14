@@ -60,8 +60,9 @@ void CaloG4Hit::addEnergyDeposit(const CaloG4Hit& aHit) {
     momentsOrigin = aHit.momentsOrigin;
     return;
   }
-  // aHit's sums, moved onto this hit's origin
-  const double dx = aHit.momentsOrigin[0] - momentsOrigin[0], dy = aHit.momentsOrigin[1] - momentsOrigin[1];
+  // shift aHit's sums onto this hit's origin
+  const double dx = aHit.momentsOrigin[0] - momentsOrigin[0];
+  const double dy = aHit.momentsOrigin[1] - momentsOrigin[1];
   moments[0] += m[0];
   moments[1] += m[1] + m[0] * dx;
   moments[2] += m[2] + m[0] * dy;

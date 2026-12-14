@@ -1,11 +1,9 @@
 #ifndef SimDataFormats_PCaloHitMoments_H
 #define SimDataFormats_PCaloHitMoments_H
 
-// Where the energy of one PCaloHit was deposited: a collection of them is parallel to the PCaloHits of one calorimeter
-// collection (CaloSD::setStoreMoments). Each Geant4 deposit sits at its step's midpoint, in global x and y. energy
-// equals the PCaloHit's (GeV); x and y are the deposits' energy-weighted mean (cm) and cxx, cxy, cyy their
-// energy-weighted central second moments (cm²), computed in double about the hit's first deposit (a hit of one deposit
-// has exactly 0); cxx and cyy are clamped at 0 against rounding.
+// Energy-weighted spread of the Geant4 deposits behind one PCaloHit, in global x and y.
+// A collection is parallel to the PCaloHits of one calorimeter collection (see CaloSD::setStoreMoments).
+// energy in GeV, mean (x, y) in cm, central second moments in cm^2.
 struct PCaloHitMoments {
   float energy;
   double x, y, cxx, cxy, cyy;

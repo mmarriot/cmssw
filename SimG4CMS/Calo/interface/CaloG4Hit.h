@@ -79,10 +79,8 @@ public:
 
   double getEnergyDeposit() const { return (elem + hadr); }
 
-  // Where the hit's energy was deposited, filled only when the sensitive detector is asked to
-  // (CaloSD::setStoreMoments): {Σe, x, y, cxx, cxy, cyy}, the deposits' energy sum (MeV), energy-weighted mean global
-  // position (mm) and central second moments (mm², the variances clamped at 0 against rounding); each deposit at its
-  // step's midpoint, or at a GFlash spot's position; NaN for a hit of no energy
+  // Energy-weighted moments of the deposits, filled when CaloSD::setStoreMoments is on.
+  // getMoments() returns {sum e, x, y, cxx, cxy, cyy} in MeV, mm and mm^2 (NaN if there were no deposits).
   std::array<double, 6> getMoments() const;
   void addMoments(double e, double x, double y);
   void resetMoments() { moments.fill(0.); }
@@ -94,14 +92,14 @@ private:
   double elem;                //EnergyDeposit of EM particles
   double hadr;                //EnergyDeposit of HD particles
   double theIncidentEnergy;   //Energy of the primary particle
-  // {Σe, Σe·u, Σe·v, Σe·u², Σe·u·v, Σe·v²}, with (u, v) a deposit's (x, y) minus momentsOrigin, the hit's first
-  // deposit: about a point among the deposits, the central moments do not come from differences of squares of
-  // global coordinates, which lose ~1e-16·r² at a radius r
+  CaloHitID hitID;            //Identification number of the hit given
+                              //by primary particle, Cell ID, Time of
+                              //the hit
+
+  // Sums of e, e*u, e*v, e*u*u, e*u*v, e*v*v with (u, v) measured from the first deposit,
+  // so the central moments stay precise far from the global origin.
   std::array<double, 6> moments{};
   std::array<double, 2> momentsOrigin{};
-  CaloHitID hitID;  //Identification number of the hit given
-                    //by primary particle, Cell ID, Time of
-                    //the hit
 };
 
 class CaloG4HitLess {

@@ -836,7 +836,7 @@ void CaloSD::update(const ::EndOfEvent*) {
     for (int i = 0; i < hc_entries; ++i) {
       bool ok = saveHit((*theHC[k])[i], k);
       if (storeMoments_)
-        storeMoments((*theHC[k])[i], k);
+        saveMoments((*theHC[k])[i], k);
       if (!ok) {
 #ifdef EDM_ML_DEBUG
         ++wrong;
@@ -890,8 +890,8 @@ void CaloSD::setStoreMoments(bool store) {
   storeMoments_ = store;
 }
 
-void CaloSD::storeMoments(const CaloG4Hit* aHit, int k) {
-  // the energy as saveHit gives it to the PCaloHit: EM and hadronic parts in GeV, as floats, summed as floats
+void CaloSD::saveMoments(const CaloG4Hit* aHit, int k) {
+  // same float arithmetic as PCaloHit::energy(), so the two match exactly
   const float energy =
       static_cast<float>(aHit->getEM() / CLHEP::GeV) + static_cast<float>(aHit->getHadr() / CLHEP::GeV);
   const auto m = aHit->getMoments();
