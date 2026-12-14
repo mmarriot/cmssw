@@ -77,8 +77,8 @@ namespace truth {
       // The time of each direct hit in ns, the earliest one of its cell, in the order of
       // directHits. Empty on a channel that carries no time.
       std::vector<float> directHitTimes;
-      // The energy-weighted mean time of each direct hit's cell in ns, in the order of
-      // directHits. Empty on a channel that carries none (the producer's caloHitTimes).
+      // The energy-weighted mean time of each direct hit in ns, in the order of
+      // directHits. Empty unless the producer's caloHitTimes is set.
       std::vector<float> directHitMeanTimes;
       // Whether recHitIndex holds a cell, so that two hits on one detId are two cells.
       // isCellKeyed() reads the Tracker channel as cell keyed whatever this flag says. An
@@ -166,8 +166,7 @@ namespace truth {
       return perDirectHit(channel, particleId, &Channel::directHitTimes);
     }
 
-    // The energy-weighted mean times of directHits(channel, particleId), one per hit.
-    // Empty when the channel carries none.
+    // The mean times of directHits(channel, particleId), one per hit, or empty.
     [[nodiscard]] std::span<const float> directHitMeanTimes(HitChannel channel, uint32_t particleId) const {
       return perDirectHit(channel, particleId, &Channel::directHitMeanTimes);
     }
@@ -229,7 +228,7 @@ namespace truth {
       return channelIndex < channels_.size() ? &channels_[channelIndex] : nullptr;
     }
 
-    // The entries of a per-direct-hit member that belong to directHits(channel, particleId).
+    // The slice of a per-direct-hit member that belongs to directHits(channel, particleId).
     [[nodiscard]] std::span<const float> perDirectHit(HitChannel channel,
                                                       uint32_t particleId,
                                                       std::vector<float> Channel::* member) const {

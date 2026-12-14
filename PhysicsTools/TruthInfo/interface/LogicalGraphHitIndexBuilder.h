@@ -56,8 +56,7 @@ namespace truth {
     // name a cell with their DetId.
     void setCellKeyed(HitChannel channel, bool value) { cellKeyed_[static_cast<std::size_t>(channel)] = value; }
 
-    // Whether a timed channel also keeps the energy-weighted mean time of each merged
-    // hit, beside the earliest, and sums its energies exactly as an untimed channel does.
+    // Also keep the energy-weighted mean time of each merged hit on a timed channel.
     void setMeanTimes(HitChannel channel, bool value) { meanTimed_[static_cast<std::size_t>(channel)] = value; }
 
     static uint64_t simKey(uint64_t eventId, uint32_t trackId) { return simObjectKey(eventId, trackId); }
@@ -95,12 +94,11 @@ namespace truth {
     // before and after, and a merged entry keeps the earliest time.
     static void coalesce(HitList& hits, std::vector<float>& times, bool cellKeyed);
 
-    // The merge for a channel with mean times: the energies exactly as coalesce(hits,
-    // cellKeyed) sums them, times[i] the earliest and meanTimes[i] the energy-weighted
-    // mean time of merged hit i.
+    // Same as above, plus the energy-weighted mean time of each merged hit. Energies are
+    // summed exactly as coalesce(hits, cellKeyed) does, so they match the untimed channel.
     static void coalesce(HitList& hits, std::vector<float>& times, std::vector<float>& meanTimes, bool cellKeyed);
 
-    // The order the merges sort into, and whether two hits merge.
+    // Sort order of the merges, and whether two hits merge.
     static bool keyLess(Hit const& a, Hit const& b) {
       return a.detId != b.detId ? a.detId < b.detId : a.recHitIndex < b.recHitIndex;
     }
@@ -108,9 +106,8 @@ namespace truth {
       return a.detId == b.detId && (!cellKeyed || a.recHitIndex == b.recHitIndex);
     }
 
-    // How a channel's direct hits are coalesced: without time, with the earliest, or
-    // with the earliest and the mean (setMeanTimes). A channel that also took untimed
-    // hits has lists out of step and keeps no time.
+    // Coalesce every particle's direct hits of one channel. A channel that also took
+    // untimed hits has its times out of step and keeps none.
     enum class Timing { None, Earliest, EarliestAndMean };
     Timing coalesceChannel(std::size_t ch, std::vector<std::vector<float>>& meanTimes);
 

@@ -1,7 +1,6 @@
 // Original author: Felice Pantaleo (CERN) <felice.pantaleo@cern.ch>
 
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -133,7 +132,7 @@ private:
   // Convert the HCAL simulation DetIds to reco DetIds with HcalHitRelabeller.
   bool doHcalRelabelling_ = true;
   bool sharedSubgraphStore_ = false;
-  // Give the Calo channel's hits their earliest and energy-weighted mean PCaloHit times.
+  // Store the earliest and energy-weighted mean PCaloHit time of each Calo hit.
   bool caloHitTimes_ = false;
 };
 
@@ -236,8 +235,8 @@ void TruthLogicalGraphHitIndexProducer::fillDescriptions(edm::ConfigurationDescr
 
   desc.add<bool>("caloHitTimes", false)
       ->setComment(
-          "Give each Calo hit its earliest and energy-weighted mean PCaloHit time (Channel::directHitTimes, "
-          "directHitMeanTimes), in ns as the PCaloHits carry them. The energies stay those of the untimed channel.");
+          "Store the earliest and energy-weighted mean PCaloHit time (ns) of each Calo hit in "
+          "Channel::directHitTimes and directHitMeanTimes. Energies are unchanged.");
 
   desc.add<edm::InputTag>("mtdSimLayerClusters", edm::InputTag("mix", "MergedMtdTruthLC"))
       ->setComment(
@@ -358,21 +357,13 @@ void TruthLogicalGraphHitIndexProducer::fillSimHits(edm::Event& event,
         }
       }
 
+      const auto calo = truth::HitChannel::Calo;
+      const uint64_t eventId = simHit.eventId().rawId();
+      const auto trackId = static_cast<uint32_t>(geantTrackId);
       if (caloHitTimes_)
-        builder.addTimedHit(truth::HitChannel::Calo,
-                            simHit.eventId().rawId(),
-                            static_cast<uint32_t>(geantTrackId),
-                            detId,
-                            simHit.energy(),
-                            recHitIndex,
-                            simHit.time());
+        builder.addTimedHit(calo, eventId, trackId, detId, simHit.energy(), recHitIndex, simHit.time());
       else
-        builder.addHit(truth::HitChannel::Calo,
-                       simHit.eventId().rawId(),
-                       static_cast<uint32_t>(geantTrackId),
-                       detId,
-                       simHit.energy(),
-                       recHitIndex);
+        builder.addHit(calo, eventId, trackId, detId, simHit.energy(), recHitIndex);
     }
   }
 }

@@ -167,10 +167,8 @@ namespace truth {
     std::iota(order.begin(), order.end(), 0u);
     std::sort(order.begin(), order.end(), [&hits](uint32_t a, uint32_t b) { return keyLess(hits[a], hits[b]); });
 
-    // One group per merged hit: addTimedHit takes only positive energies, so no merged
-    // hit is dropped and the groups are the merged hits, in the same key order.
-    // The mean is Σe·t / Σe with both sums in double, so it lies between the hits' times; the merged hit's float
-    // energy, summed in another order, need not.
+    // One group per merged hit (energies are positive, so coalesce drops none).
+    // The mean uses its own double sums so it always lies between the hits' times.
     std::vector<float> earliest;
     std::vector<double> energy, energyTime;
     for (std::size_t i = 0; i < order.size(); ++i) {
@@ -198,9 +196,9 @@ namespace truth {
       std::size_t ch, std::vector<std::vector<float>>& meanTimes) {
     auto& direct = directHits_[ch];
     auto& times = directTimes_[ch];
-    const Timing timing = !(timed_[ch] && timesInStep(direct, times)) ? Timing::None
-                          : meanTimed_[ch]                            ? Timing::EarliestAndMean
-                                                                      : Timing::Earliest;
+    Timing timing = Timing::None;
+    if (timed_[ch] && timesInStep(direct, times))
+      timing = meanTimed_[ch] ? Timing::EarliestAndMean : Timing::Earliest;
     if (timing == Timing::EarliestAndMean)
       meanTimes.resize(direct.size());
     for (std::size_t particleId = 0; particleId < direct.size(); ++particleId) {

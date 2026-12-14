@@ -354,9 +354,8 @@ void TestLogicalGraphHitIndexBuilder::testMixedChannelCarriesNoTime() {
 }
 
 void TestLogicalGraphHitIndexBuilder::testMeanTimesKnownAnswer() {
-  // REQUIRED, in both layouts: with mean times, a cell keeps its earliest and its
-  // energy-weighted mean time; a single hit's mean is its time; without them, or on a
-  // channel that did not ask, the mean times are empty.
+  // Both layouts: a cell keeps its earliest and its mean time; a single hit's mean is its
+  // own time; channels that did not ask for mean times have none.
   const auto calo = truth::HitChannel::Calo;
   for (const bool shared : {true, false}) {
     for (const bool mean : {true, false}) {
@@ -383,8 +382,7 @@ void TestLogicalGraphHitIndexBuilder::testMeanTimesKnownAnswer() {
       CPPUNIT_ASSERT_EQUAL(0.7f, meanTimes[1]);
     }
   }
-  // The mean lies between the hits' times: two hits at 10 ns whose float energy sum rounds up a whole ulp
-  // (1 + 7e-8 -> 1 + 2^-23) still have the mean 10 ns, not a float below it.
+  // The mean stays between the hits' times even when the float energy sum rounds up.
   for (const bool shared : {true, false}) {
     truth::LogicalGraphHitIndexBuilder builder(1, shared);
     builder.setSimTrackForParticle(0, 0, 100);
@@ -397,10 +395,9 @@ void TestLogicalGraphHitIndexBuilder::testMeanTimesKnownAnswer() {
 }
 
 void TestLogicalGraphHitIndexBuilder::testMeanTimesKeepUntimedEnergies() {
-  // REQUIRED, in both layouts: a channel with mean times sums its cells' energies bit for
-  // bit as the untimed channel does. 200 hits on 5 cells, in a scrambled order, with
-  // energies over six decades: enough for std::sort to partition (above 16 entries) and
-  // for the summation order to matter, which the insertion-order sums show.
+  // Both layouts: mean times leave the energies bit-identical to the untimed channel.
+  // 200 scrambled hits on 5 cells over six decades of energy, so std::sort partitions
+  // and the summation order matters (checked against the insertion-order sums).
   constexpr std::size_t kHits = 200;
   constexpr uint32_t kCells = 5;
   const auto calo = truth::HitChannel::Calo;
